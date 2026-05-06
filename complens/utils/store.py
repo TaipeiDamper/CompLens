@@ -5,31 +5,40 @@ class DummySettings:
     """臨時存儲類，用於開發階段。"""
     def __init__(self):
         # 管線順序
-        self.block_order = ["shape", "notan", "edges", "blur"]
+        self.block_order = ["shape", "notan", "false_color", "edges", "blur", "zebra", "overlay"]
         
         # 啟用狀態
         self.shape_enabled = True
         self.notan_enabled = False
+        self.false_color_enabled = False
         self.edges_enabled = False
         self.blur_enabled = False
+        self.zebra_enabled = False
+        self.overlay_enabled = False
         
         # Shape 參數
         self.shape_clusters = 5
         self.shape_smoothing = 10
         self.shape_complementary = 0.0
-        self.shape_ratio = 1.0     # 新增：色塊化套用比例
+        self.shape_ratio = 1.0     
         
         # Notan / Value 研究參數
         self.notan_threshold = 127
-        self.notan_levels = 3      # 新增
-        self.notan_ratio = 0.5     # 預設改為 0.5
+        self.notan_levels = 3      
+        self.notan_ratio = 0.5     
         
         # Edges 參數
         self.edges_sensitivity = 150
         self.edges_thickness = 1.0
         
         # Blur 參數
-        self.blur_intensity = 20   # 新增
+        self.blur_intensity = 20   
+        
+        # Zebra 參數
+        self.zebra_threshold = 235
+        
+        # Overlay 參數
+        self.overlay_type = 0
 
 
 class DummyManager:

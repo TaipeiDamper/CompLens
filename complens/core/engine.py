@@ -5,12 +5,14 @@ from .shape import process_shape
 from .notan import process_notan
 from .edges import process_edges
 from .blur import process_blur
+from .false_color import process_false_color
+from .zebra import process_zebra
+from .overlay import process_overlay
 
 MAX_PROCESSING_SIZE = 800
 
 class _Worker(QThread):
     finished = Signal(object)
-    # 新增：傳遞中心色與對應佔比
     colors_ready = Signal(np.ndarray, np.ndarray) 
 
     def __init__(self, task):
@@ -24,7 +26,6 @@ class _Worker(QThread):
 class ProcessingEngine(QObject):
     result_ready = Signal(object)
     image_cleared = Signal()
-    # 傳遞顏色與佔比
     colors_updated = Signal(np.ndarray, np.ndarray) 
 
     def __init__(self, store):
@@ -68,7 +69,7 @@ class ProcessingEngine(QObject):
             if key == "block_order" or key.endswith("_enabled"):
                 should_process = True
                 break
-            for block_id in ["shape", "notan", "edges", "blur"]:
+            for block_id in ["shape", "notan", "edges", "blur", "false_color", "zebra", "overlay"]:
                 if key.startswith(f"{block_id}_"):
                     if self.store.get(f"{block_id}_enabled", False):
                         should_process = True
@@ -88,7 +89,7 @@ class ProcessingEngine(QObject):
             return
         self._cancel_worker()
 
-        block_order = self.store.get("block_order", ["shape", "notan", "edges", "blur"])
+        block_order = self.store.get("block_order", ["shape", "notan", "false_color", "edges", "blur", "zebra", "overlay"])
         params = {
             "shape_enabled": self.store.get("shape_enabled", True),
             "shape_clusters": self.store.get("shape_clusters", 5),
@@ -107,6 +108,12 @@ class ProcessingEngine(QObject):
 
             "blur_enabled": self.store.get("blur_enabled", False),
             "blur_intensity": self.store.get("blur_intensity", 20),
+            
+            "false_color_enabled": self.store.get("false_color_enabled", False),
+            "zebra_enabled": self.store.get("zebra_enabled", False),
+            "zebra_threshold": self.store.get("zebra_threshold", 235),
+            "overlay_enabled": self.store.get("overlay_enabled", False),
+            "overlay_type": self.store.get("overlay_type", 0),
         }
         
         work_img = self._work_image
@@ -138,14 +145,25 @@ class ProcessingEngine(QObject):
                     ratio = params["notan_ratio"]
                     result = cv2.addWeighted(result, 1.0 - ratio, notan_res, ratio, 0)
                 
+                elif block_id == "false_color":
+                    result = process_false_color(result)
+                
                 elif block_id == "edges":
                     result = process_edges(
                         result,
                         sensitivity=params["edges_sensitivity"],
                         thickness=params["edges_thickness"]
                     )
+                    
                 elif block_id == "blur":
                     result = process_blur(result, intensity=params["blur_intensity"])
+                    
+                elif block_id == "zebra":
+                    result = process_zebra(result, threshold=params["zebra_threshold"])
+                    
+                elif block_id == "overlay":
+                    result = process_overlay(result, overlay_type=params["overlay_type"])
+                    
             return result
 
         self._worker = _Worker(_task)
