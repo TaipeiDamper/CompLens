@@ -144,12 +144,12 @@ class ProcessingEngine(QObject):
                         sensitivity=params["edges_sensitivity"],
                         thickness=params["edges_thickness"]
                     )
-                elif block_id == "energy":
-                    result = process_energy(
-                        result,
-                        sensitivity=params["energy_sensitivity"],
-                        blur_radius=params["energy_blur"],
-                    )
+                # elif block_id == "energy":
+                #     result = process_energy(
+                #         result,
+                #         sensitivity=params["energy_sensitivity"],
+                #         blur_radius=params["energy_blur"],
+                #     )
             return result
 
         self._worker = _Worker(_task)

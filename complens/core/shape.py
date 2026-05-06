@@ -15,7 +15,10 @@ def smooth_image(img: np.ndarray, smoothing: int = 10) -> np.ndarray:
 
 def quantize_image(smoothed: np.ndarray, clusters: int = 5, complementary_intensity: float = 0.0) -> np.ndarray:
     """
-    優化後的色塊化：僅在「色塊交界處」引入互補色震盪，避免整體變灰。
+    進化後的色塊化：
+    1. 使用 Hue Shift (色相偏移) 代替 Blending，避免變灰。
+    2. 強化暗部 Ambient 感。
+    3. 在強對比邊緣產生色彩震盪 (Color Vibration)。
     """
     if smoothed is None:
         return None
@@ -33,52 +36,50 @@ def quantize_image(smoothed: np.ndarray, clusters: int = 5, complementary_intens
     _, _, centers = cv2.kmeans(
         sampled, clusters, None, criteria, 3, cv2.KMEANS_PP_CENTERS
     )
-    centers_f = centers.astype(np.float32)
+    
+    res_centers = np.uint8(centers)
+    result = res_centers[np.zeros(total_pixels, dtype=np.int32)].reshape(smoothed.shape) # 佔位
 
+    # 手動查表賦值
     labels = np.zeros(total_pixels, dtype=np.int32)
     min_dist = np.full(total_pixels, np.inf, dtype=np.float32)
-
+    centers_f = centers.astype(np.float32)
     for i in range(clusters):
         d = np.sum((flat - centers_f[i]) ** 2, axis=1)
         mask = d < min_dist
         min_dist[mask] = d[mask]
         labels[mask] = i
-
-    res_centers = np.uint8(centers)
     result = res_centers[labels].reshape(smoothed.shape)
 
-    # 處理相反色震盪 (Complementary Vibration)
     if complementary_intensity > 0:
-        # 1. 用「顏色梯度」而非「標籤梯度」偵測邊緣
-        #    這樣只有「顏色差異大」的交界才會被偵測到
-        gray_result = cv2.cvtColor(result, cv2.COLOR_BGR2GRAY).astype(np.float32)
-        grad_x = cv2.Sobel(gray_result, cv2.CV_32F, 1, 0, ksize=3)
-        grad_y = cv2.Sobel(gray_result, cv2.CV_32F, 0, 1, ksize=3)
-        edge_mag = cv2.magnitude(grad_x, grad_y)
-
-        # 2. 門檻過濾：只保留「顯著」的邊緣
-        #    計算非零梯度的中位數作為自適應門檻
-        nonzero = edge_mag[edge_mag > 0]
-        if nonzero.size > 0:
-            threshold = np.percentile(nonzero, 50)
-            edge_mag[edge_mag < threshold] = 0
+        # 轉到 HLS 空間進行色彩操作
+        hls = cv2.cvtColor(result, cv2.COLOR_BGR2HLS).astype(np.float32)
         
-        # 3. 平滑邊緣遮罩，製造自然過渡
-        edge_mask = cv2.GaussianBlur(edge_mag, (7, 7), 0)
+        # A. 偵測明度與邊緣
+        l_channel = hls[:, :, 1] / 255.0
+        # 偵測強對比邊緣
+        grad_x = cv2.Sobel(l_channel, cv2.CV_32F, 1, 0, ksize=3)
+        grad_y = cv2.Sobel(l_channel, cv2.CV_32F, 0, 1, ksize=3)
+        edge_mag = cv2.magnitude(grad_x, grad_y)
+        edge_mag = cv2.GaussianBlur(edge_mag, (5, 5), 0)
+        edge_mag = np.clip(edge_mag * 5.0, 0, 1.0) # 強化邊緣感
 
-        # 4. 正規化到 0~1
-        max_val = edge_mask.max()
-        if max_val > 0:
-            edge_mask = edge_mask / max_val
+        # B. 建立混合遮罩
+        # 1. 陰影遮罩 (Ambient 效果)
+        shadow_mask = (1.0 - l_channel) ** 2
+        
+        # 2. 總合效果遮罩 (邊緣 + 陰影)
+        effect_mask = np.maximum(shadow_mask * 0.7, edge_mag) * complementary_intensity
 
-        # 5. 計算互補色
-        comp_centers = 255 - res_centers
-        comp_result = comp_centers[labels].reshape(smoothed.shape)
+        # C. 進行色彩偏移 (Hue Shift)
+        # 色相 (H) 範圍是 0-180，偏移 90 代表互補方向
+        hls[:, :, 0] = (hls[:, :, 0] + 90 * effect_mask) % 180
+        
+        # D. 增加飽和度 (S) 避免變灰，並輕微提亮暗部 (L) 增加 Ambient 感
+        hls[:, :, 2] = np.clip(hls[:, :, 2] * (1.0 + effect_mask * 0.5), 0, 255)
+        hls[:, :, 1] = np.clip(hls[:, :, 1] + effect_mask * 20, 0, 255)
 
-        # 6. 僅在高對比度邊緣處混合
-        alpha = np.expand_dims(edge_mask, axis=-1) * complementary_intensity
-        result_f = result.astype(np.float32) * (1.0 - alpha) + comp_result.astype(np.float32) * alpha
-        result = result_f.astype(np.uint8)
+        result = cv2.cvtColor(hls.astype(np.uint8), cv2.COLOR_HLS2BGR)
 
     return result
 

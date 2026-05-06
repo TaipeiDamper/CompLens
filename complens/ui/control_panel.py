@@ -263,25 +263,25 @@ class ControlPanel(QWidget):
         edges.swap_requested.connect(self._swap_blocks)
         self._blocks["edges"] = edges
 
-        # ── Energy ──
-        energy = ProcessingBlock(
-            "energy",
-            "🔥 能量圖 (Energy)",
-            "偵測畫面焦點。紅=高能量，藍=安靜區域。",
-            self.store,
-        )
-        energy.add_slider(
-            "靈敏度", "Sensitivity: 影響偵測強度",
-            1, 50, int(self.store.get("energy_sensitivity", 1.0) * 10),
-            lambda v: self.store.update(energy_sensitivity=v / 10.0),
-        )
-        energy.add_slider(
-            "暈染範圍", "Blur: 能量發散程度",
-            1, 50, self.store.get("energy_blur", 25),
-            lambda v: self.store.update(energy_blur=v),
-        )
-        energy.swap_requested.connect(self._swap_blocks)
-        self._blocks["energy"] = energy
+        # ── Energy (已封存) ──
+        # energy = ProcessingBlock(
+        #     "energy",
+        #     "🔥 能量圖 (Energy)",
+        #     "偵測畫面焦點。紅=高能量，藍=安靜區域。",
+        #     self.store,
+        # )
+        # energy.add_slider(
+        #     "靈敏度", "Sensitivity: 影響偵測強度",
+        #     1, 50, int(self.store.get("energy_sensitivity", 1.0) * 10),
+        #     lambda v: self.store.update(energy_sensitivity=v / 10.0),
+        # )
+        # energy.add_slider(
+        #     "暈染範圍", "Blur: 能量發散程度",
+        #     1, 50, self.store.get("energy_blur", 25),
+        #     lambda v: self.store.update(energy_blur=v),
+        # )
+        # energy.swap_requested.connect(self._swap_blocks)
+        # self._blocks["energy"] = energy
 
     def _swap_blocks(self, source_id, target_id):
         """交換兩個區塊的位置並更新 store。"""
