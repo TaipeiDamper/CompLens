@@ -2,32 +2,34 @@ from PySide6.QtCore import QObject, Signal
 
 
 class DummySettings:
+    """臨時存儲類，用於開發階段。"""
     def __init__(self):
         # 管線順序
-        self.block_order = ["shape", "notan", "edges", "energy"]
+        self.block_order = ["shape", "notan", "edges", "blur"]
         
         # 啟用狀態
         self.shape_enabled = True
         self.notan_enabled = False
         self.edges_enabled = False
-        self.energy_enabled = False
+        self.blur_enabled = False
         
         # Shape 參數
         self.shape_clusters = 5
         self.shape_smoothing = 10
-        self.shape_complementary = 0.0 # 0.0 ~ 1.0
+        self.shape_complementary = 0.0
+        self.shape_ratio = 1.0     # 新增：色塊化套用比例
         
-        # Notan 參數
+        # Notan / Value 研究參數
         self.notan_threshold = 127
-        self.notan_ratio = 1.0 # 0.0 ~ 1.0
+        self.notan_levels = 3      # 新增
+        self.notan_ratio = 0.5     # 預設改為 0.5
         
         # Edges 參數
         self.edges_sensitivity = 150
-        self.edges_thickness = 1.0 # 0.0 ~ 3.0
+        self.edges_thickness = 1.0
         
-        # Energy 參數
-        self.energy_sensitivity = 1.0
-        self.energy_blur = 25
+        # Blur 參數
+        self.blur_intensity = 20   # 新增
 
 
 class DummyManager:

@@ -1,116 +1,118 @@
-from PySide6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QSplitter
-from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QKeySequence, QShortcut
+import sys
+import cv2
+import numpy as np
+from PySide6.QtWidgets import (
+    QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFrame, QLabel
+)
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QShortcut, QKeySequence
+
 from .viewport import Viewport
 from .control_panel import ControlPanel
 from ..core.engine import ProcessingEngine
-from ..utils.store import AppStore
-from ..utils.clipboard import get_image_from_clipboard
 from ..utils.qt_image import numpy_to_pixmap
-import cv2
+from ..utils.store import AppStore
+from ..utils.clipboard import get_clipboard_image
+from .gamut_widget import GamutWidget
 
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("CompLens - Composition Analyzer")
-        self.resize(1400, 800)
-        self.setAcceptDrops(True)
-
-        # 深色主題樣式
-        self.setStyleSheet("""
-            QMainWindow, QWidget { background-color: #1e1e1e; color: #eee; }
-            QSplitter::handle { background: #333; }
-            /* 強化勾選框樣式 */
-            QCheckBox { spacing: 8px; font-size: 14px; color: #eee; }
-            QCheckBox::indicator { width: 18px; height: 18px; border: 2px solid #555; border-radius: 4px; background: #2a2a2a; }
-            QCheckBox::indicator:checked { background-color: #5c9; border-color: #5c9; }
-        """)
+        self.setWindowTitle("CompLens - 構圖透鏡")
+        self.resize(1400, 900)
+        self.setStyleSheet("background-color: #1e1e1e; color: #eee;")
 
         self.store = AppStore()
         self.engine = ProcessingEngine(self.store)
 
-        central_widget = QWidget()
-        self.setCentralWidget(central_widget)
-        main_layout = QHBoxLayout(central_widget)
-        main_layout.setContentsMargins(5, 5, 5, 5)
+        self._setup_ui()
+        self._setup_connections()
 
-        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+    def _setup_ui(self):
+        central = QWidget()
+        self.setCentralWidget(central)
+        main_layout = QHBoxLayout(central)
+        main_layout.setContentsMargins(10, 10, 10, 10)
+        main_layout.setSpacing(15)
 
-        # 1. 原圖視窗 (Ref)
-        self.view_ref = Viewport("REFERENCE (ORIGINAL)")
-        self.splitter.addWidget(self.view_ref)
+        # 1. Ref View (左)
+        self.viewport_ref = Viewport("Reference (原始圖)")
+        main_layout.addWidget(self.viewport_ref, 1)
 
-        # 2. 結果視窗 (Result)
-        self.view_result = Viewport("COMPOSITION RESULT")
-        self.splitter.addWidget(self.view_result)
+        # 2. Result View (中)
+        center_widget = QWidget()
+        center_layout = QVBoxLayout(center_widget)
+        center_layout.setContentsMargins(0, 0, 0, 0)
+        
+        self.viewport_res = Viewport("Analysis Result (分析結果)")
+        center_layout.addWidget(self.viewport_res, 3)
+        
+        # ── 色域分析儀 (移到中間下方) ──
+        analysis_box = QFrame()
+        analysis_box.setStyleSheet("background: #252525; border-radius: 10px; border: 1px solid #333;")
+        analysis_box.setFixedHeight(220)
+        ab_layout = QHBoxLayout(analysis_box)
+        
+        info_layout = QVBoxLayout()
+        info_title = QLabel("🎨 色彩分佈與重心")
+        info_title.setStyleSheet("font-weight: bold; color: #aaa; border: none;")
+        info_desc = QLabel("圓圈大小：色彩面積\n距離中心：飽和度\n虛線方向：整體色彩重心")
+        info_desc.setStyleSheet("color: #666; font-size: 11px; border: none;")
+        info_layout.addWidget(info_title)
+        info_layout.addWidget(info_desc)
+        info_layout.addStretch()
+        
+        self.gamut = GamutWidget()
+        self.gamut.setFixedSize(180, 180)
+        
+        ab_layout.addLayout(info_layout, 1)
+        ab_layout.addWidget(self.gamut)
+        ab_layout.addStretch(1)
+        
+        center_layout.addWidget(analysis_box)
+        main_layout.addWidget(center_widget, 2)
 
-        # 3. 控制面板
+        # 3. Control Panel (右)
         self.control_panel = ControlPanel(self.store)
-        self.control_panel.clear_requested.connect(self._on_clear_requested)
-        self.splitter.addWidget(self.control_panel)
+        main_layout.addWidget(self.control_panel)
 
-        # 設定初始比例 [左:中:右]
-        self.splitter.setSizes([500, 500, 320])
-
-        main_layout.addWidget(self.splitter)
-
-        # 信號連接
+    def _setup_connections(self):
         self.engine.result_ready.connect(self._on_result_ready)
         self.engine.image_cleared.connect(self._on_image_cleared)
+        self.engine.colors_updated.connect(self.gamut.update_colors) # 串連到新的 gamut 位置
+        self.control_panel.clear_requested.connect(self.engine.clear_image)
 
         # 快捷鍵 Ctrl+V
         self.shortcut_paste = QShortcut(QKeySequence("Ctrl+V"), self)
-        self.shortcut_paste.activated.connect(self.handle_paste)
+        self.shortcut_paste.activated.connect(self._on_paste)
 
-    # ── 圖片輸入 ──
-
-    def _load_image(self, img):
-        """統一的圖片載入入口。"""
-        if img is not None:
-            self.view_ref.set_pixmap(numpy_to_pixmap(img))
-            self.engine.set_image(img)
-
-    def handle_paste(self):
-        img = get_image_from_clipboard()
-        self._load_image(img)
-
-    # ── 拖曳導入 ──
-
-    def dragEnterEvent(self, event):
-        mime = event.mimeData()
-        if mime.hasUrls():
-            # 檢查是否包含圖片檔案
-            for url in mime.urls():
-                path = url.toLocalFile().lower()
-                if path.endswith(('.png', '.jpg', '.jpeg', '.bmp', '.webp', '.tiff')):
-                    event.acceptProposedAction()
-                    return
-        if mime.hasImage():
-            event.acceptProposedAction()
-
-    def dropEvent(self, event):
-        mime = event.mimeData()
-        if mime.hasUrls():
-            for url in mime.urls():
-                path = url.toLocalFile()
-                if path.lower().endswith(('.png', '.jpg', '.jpeg', '.bmp', '.webp', '.tiff')):
-                    img = cv2.imread(path)
-                    if img is not None:
-                        self._load_image(img)
-                    return
-
-    # ── 清除 ──
-
-    def _on_clear_requested(self):
-        self.engine.clear_image()
+    def _on_result_ready(self, img):
+        pixmap = numpy_to_pixmap(img)
+        self.viewport_res.set_pixmap(pixmap)
 
     def _on_image_cleared(self):
-        self.view_ref.clear()
-        self.view_result.clear()
+        self.viewport_ref.clear()
+        self.viewport_res.clear()
 
-    # ── 結果顯示 ──
+    def _on_paste(self):
+        img = get_clipboard_image()
+        if img is not None:
+            self.viewport_ref.set_pixmap(numpy_to_pixmap(img))
+            self.engine.set_image(img)
 
-    def _on_result_ready(self, result):
-        if result is not None:
-            self.view_result.set_pixmap(numpy_to_pixmap(result))
+    # 拖曳導入支援
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.accept()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):
+        files = [u.toLocalFile() for u in event.mimeData().urls()]
+        for f in files:
+            img = cv2.imdecode(np.fromfile(f, dtype=np.uint8), cv2.IMREAD_COLOR)
+            if img is not None:
+                self.viewport_ref.set_pixmap(numpy_to_pixmap(img))
+                self.engine.set_image(img)
+                break
